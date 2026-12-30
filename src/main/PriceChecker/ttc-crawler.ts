@@ -1,187 +1,126 @@
 import puppeteer, { Browser, Page } from 'puppeteer';
-import { ServerError } from '../errors';
-import { IPriceData } from './interfaces/price-data.interface';
+import { Listing } from '../../shared/types';
+import CaptchaError from '../errors';
+import { maxListings, pageDelay } from './config';
 import { sleep } from './utils';
 
-export class Crawler {
-  private page: Page | null;
+const TIMEOUT_MS = 60 * 1000;
 
-  private browser: Browser | null;
+/** A listing as it is written on TTC's page. */
+export type TtcListing = Omit<Listing, 'origin' | 'seenAt'>;
 
-  private platforms: string[] = ['pc', 'xb', 'ps'];
+/** Reads the listings on TTC's search result pages, one page at a time. */
+export default class Crawler {
+  private browser: Browser | null = null;
 
-  private servers: string[] = ['eu', 'us'];
+  private page: Page | null = null;
 
-  constructor() {
-    this.page = null;
-    this.browser = null;
-  }
+  private lastPageAt = 0;
 
-  async checkDesiredItemsForPrice(
-    server: string,
-    platform: string,
-    name: string,
-    desiredPrice: number,
-  ): Promise<IPriceData[]> {
-    if (!this.servers.includes(server)) {
-      throw new ServerError('warning', 'Invalid Server');
-    }
+  constructor(private readonly delay = pageDelay) {}
 
-    if (!this.platforms.includes(platform)) {
-      throw new ServerError('warning', 'Invalid Platform');
-    }
-
-    const desiredPrices: IPriceData[] = [];
-
-    const prices = await this.getPriceData(server, platform, name, 100);
-    for (const price of prices) {
-      if (price.unitPrice <= desiredPrice) {
-        desiredPrices.push(price);
-      }
-    }
-
-    return desiredPrices;
-  }
-
-  async getPriceData(
-    server: string,
-    platform: string,
-    name: string,
-    maxCount: number,
-  ): Promise<IPriceData[]> {
-    const maxItemLengthPerPage = 10;
-    const pageLimit = Math.ceil(maxCount / maxItemLengthPerPage);
-    const baseUrl = `https://${server}.tamrieltradecentre.com/${platform}/Trade/SearchResult?ItemNamePattern=${encodeURI(
-      name,
-    )}&SortBy=LastSeen&Order=desc`;
-    let prices: IPriceData[] = [];
-    let currentPage = 1;
-
-    do {
-      let pricesPerPage: (IPriceData | null)[] = [];
-
-      try {
-        // eslint-disable-next-line no-await-in-loop
-        pricesPerPage = await this.getPriceDataPerPage(baseUrl, currentPage);
-      } catch (e: any) {
-        throw new ServerError('critical', `Error During Checking: ${name}.`);
-      }
-
-      for (let i = 0; i < pricesPerPage.length; i += 1) {
-        const price = pricesPerPage[i];
-        if (price !== null) {
-          prices.push(price);
-        }
-      }
-
-      if (pricesPerPage.length < maxItemLengthPerPage) {
-        currentPage = pageLimit + 1;
-      } else {
-        currentPage += 1;
-      }
-
-      // eslint-disable-next-line no-await-in-loop
-      await sleep(5);
-    } while (currentPage <= pageLimit);
-
-    if (prices.length > maxCount) {
-      prices = prices.splice(maxCount - 1, prices.length - maxCount);
-    }
-
-    return prices;
-  }
-
-  private async getPriceDataPerPage(
-    url: string,
-    currentPage: number,
-  ): Promise<(IPriceData | null)[]> {
-    if (this.page === null) {
-      throw new Error('Page is not initialized');
-    }
-
-    let searchUrl = url;
-    if (currentPage > 1) {
-      searchUrl = `${url}&page=${currentPage}`;
-    }
-
-    await this.page.goto(searchUrl, { timeout: 60 * 1000 });
-
-    await this.page.waitForSelector(
-      'span[data-bind="localizedNumber: UnitPrice"]',
-    );
-
-    return this.page.$$eval(
-      `tr[data-original-title]`,
-      (elements: HTMLTableRowElement[]) =>
-        elements.map((el) => {
-          const unitPrice = Number(
-            el
-              .querySelector('span[data-bind="localizedNumber: UnitPrice"]')
-              ?.textContent?.replaceAll(',', ''),
-          );
-          if (Number.isNaN(unitPrice)) {
-            return null;
-          }
-
-          const totalPrice = Number(
-            el
-              .querySelector('span[data-bind="localizedNumber: TotalPrice"]')
-              ?.textContent?.replaceAll(',', ''),
-          );
-          if (Number.isNaN(totalPrice)) {
-            return null;
-          }
-
-          const amount = Number(
-            el
-              .querySelector('span[data-bind="localizedNumber: Amount"]')
-              ?.textContent?.replace(',', ''),
-          );
-          if (Number.isNaN(amount)) {
-            return null;
-          }
-
-          const lastSeen = el.querySelector(
-            'td[data-bind="minutesElapsed: DiscoverUnixTime"]',
-          )?.textContent;
-
-          const itemName = el.querySelector(
-            `div[data-bind*="text: Name"]`,
-          )?.textContent;
-
-          const location = el.querySelector(
-            'a.trade-list-clickable.bold',
-          )?.textContent;
-
-          const playerID = el.querySelector(
-            'div[data-bind="text: PlayerID"]',
-          )?.textContent;
-
-          const guildName = el.querySelector(
-            'div[data-bind="text: GuildName"]',
-          )?.textContent;
-
-          return {
-            itemName,
-            lastSeen,
-            guildName,
-            location,
-            playerID,
-            totalPrice,
-            unitPrice,
-            amount,
-          };
-        }),
-    );
+  async init(): Promise<void> {
+    this.browser = await puppeteer.launch({
+      headless: 'new',
+      // TTC writes numbers the way the browser's language does.
+      args: ['--lang=en-US'],
+    });
+    this.page = await this.browser.newPage();
+    await this.page.setViewport({ width: 1080, height: 1024 });
   }
 
   async close(): Promise<void> {
     await this.browser?.close();
   }
 
-  async init(): Promise<void> {
-    this.browser = await puppeteer.launch({ headless: 'new' });
-    this.page = await this.browser.newPage();
-    await this.page.setViewport({ width: 1080, height: 1024 });
+  /** The listings of a search, following its pages up to `maxCount`. */
+  async getPriceData(
+    searchUrl: string,
+    maxCount = maxListings,
+  ): Promise<TtcListing[]> {
+    const listings: TtcListing[] = [];
+    let url: string | null = searchUrl;
+    while (url !== null && listings.length < maxCount) {
+      // Pages are read one after the other on purpose.
+      // eslint-disable-next-line no-await-in-loop
+      const page = await this.getPriceDataPerPage(url);
+      listings.push(...page.listings);
+      url = page.nextUrl;
+    }
+    return listings.slice(0, maxCount);
+  }
+
+  private async getPriceDataPerPage(
+    url: string,
+  ): Promise<{ listings: TtcListing[]; nextUrl: string | null }> {
+    const { page } = this;
+    if (page === null) throw new Error('Page is not initialized');
+
+    await sleep(Math.max(0, this.lastPageAt + this.delay - Date.now()));
+    try {
+      await page.goto(url, {
+        timeout: TIMEOUT_MS,
+        waitUntil: 'domcontentloaded',
+      });
+
+      const state = await page.waitForFunction(
+        () => {
+          const captcha = document.querySelector('#g-recaptcha');
+          if (captcha && captcha.getClientRects().length > 0) return 'captcha';
+          const price = document.querySelector(
+            'tbody tr [x-text="formatLocalizedNumber(UnitPrice)"]',
+          );
+          if (price?.textContent) return 'listings';
+          const isEmpty = [...document.querySelectorAll('h3')].some((heading) =>
+            heading.textContent?.includes('No trade matches'),
+          );
+          return isEmpty && 'empty';
+        },
+        { timeout: TIMEOUT_MS },
+      );
+      const result = await state.jsonValue();
+      if (result === 'captcha') throw new CaptchaError(url);
+      if (result === 'empty') return { listings: [], nextUrl: null };
+    } finally {
+      this.lastPageAt = Date.now();
+    }
+
+    const found = await page.evaluate(() => {
+      const listings = [...document.querySelectorAll('tbody tr')].map((row) => {
+        const read = (selector: string) =>
+          row.querySelector(selector)?.textContent?.trim() || null;
+        const readNumber = (field: string) =>
+          Number(
+            (
+              read(`[x-text="formatLocalizedNumber(${field})"]`) ?? 'none'
+            ).replaceAll(',', ''),
+          );
+        return {
+          itemName: read('.min-w-0 [x-text="Name"]') ?? '',
+          unitPrice: readNumber('UnitPrice'),
+          amount: readNumber('Amount'),
+          totalPrice: readNumber('TotalPrice'),
+          location: read('button[x-text*="TraderLocation"]'),
+          guildName: read('[x-text="trade.GuildName"]'),
+          playerID: read('[x-text="trade.PlayerID"]'),
+          lastSeen: read('[x-text*="trade.DiscoverUnixTime"]'),
+        };
+      });
+      const next = document.querySelector<HTMLAnchorElement>(
+        'a[aria-label="Next Page"]',
+      );
+      return {
+        listings: listings.filter(
+          ({ itemName, unitPrice, amount, totalPrice }) =>
+            itemName !== '' && !Number.isNaN(unitPrice + amount + totalPrice),
+        ),
+        nextUrl: next?.href.startsWith('http') ? next.href : null,
+      };
+    });
+    // The page shows prices, so an empty list would wrongly say "no listings".
+    if (found.listings.length === 0) {
+      throw new Error('The listings on the page could not be read');
+    }
+    return found;
   }
 }

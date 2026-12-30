@@ -14,6 +14,19 @@ module.exports = {
     'no-unused-vars': 'off',
     'import/prefer-default-export': 'off',
     '@typescript-eslint/no-unused-vars': 'error',
+    'no-await-in-loop': 'warn',
+    'jsx-a11y/label-has-associated-control': ['error', { assert: 'either' }],
+    // Cannot see text that a child component renders.
+    'jsx-a11y/control-has-associated-label': 'off',
+    // TypeScript reports undefined names itself, and knows about types.
+    'no-undef': 'off',
+    // Constructors that only declare parameter properties are not empty.
+    'no-useless-constructor': 'off',
+    '@typescript-eslint/no-useless-constructor': 'error',
+    'no-empty-function': [
+      'error',
+      { allow: ['constructors', 'arrowFunctions'] },
+    ],
     'no-restricted-syntax': [
       'error',
       'ForInStatement',

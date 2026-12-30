@@ -21,8 +21,7 @@ export const getAssetPath = (...paths: string[]): string => {
 
 export const devLog = (message: string): void => {
   if (!app.isPackaged) {
+    // eslint-disable-next-line no-console
     console.log(message);
   }
 };
-
-export const msToSecond = (ms: number): number => ms / 1000;

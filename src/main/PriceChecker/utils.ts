@@ -1,4 +1,4 @@
-export const sleep = (s: number): Promise<void> =>
+export const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {
-    setTimeout(resolve, s * 1000);
+    setTimeout(resolve, ms);
   });

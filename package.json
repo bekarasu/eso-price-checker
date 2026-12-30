@@ -1,5 +1,5 @@
 {
-  "description": "A Tool for Elder Scrolls Online That Checks If Items Have Desired Price",
+  "description": "Elder Scrolls Online guild trader prices, with a watchlist that tells you when an item reaches your price",
   "version": "1.1.0",
   "keywords": [
     "eso",
@@ -50,8 +50,7 @@
   "jest": {
     "moduleDirectories": [
       "node_modules",
-      "release/app/node_modules",
-      "src"
+      "release/app/node_modules"
     ],
     "moduleFileExtensions": [
       "js",
@@ -80,19 +79,18 @@
     }
   },
   "dependencies": {
-    "@ramonak/react-progress-bar": "^5.2.0",
     "electron-debug": "^3.2.0",
     "electron-log": "^4.4.8",
     "electron-updater": "^6.1.4",
-    "puppeteer": "^21.7.0",
+    "fflate": "0.8.2",
+    "puppeteer": "^21.11.0",
     "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "react-router-dom": "^6.16.0",
-    "uuid": "^9.0.1"
+    "react-dom": "^18.2.0"
   },
   "devDependencies": {
     "@electron/notarize": "^2.1.0",
     "@electron/rebuild": "^3.3.0",
+    "@fontsource-variable/archivo": "^5.0.0",
     "@pmmmwh/react-refresh-webpack-plugin": "^0.5.11",
     "@svgr/webpack": "^8.1.0",
     "@teamsupercell/typings-for-css-modules-loader": "^2.5.2",
@@ -104,7 +102,6 @@
     "@types/react-dom": "^18.2.7",
     "@types/react-test-renderer": "^18.0.1",
     "@types/terser-webpack-plugin": "^5.0.4",
-    "@types/uuid": "^9.0.1",
     "@types/webpack-bundle-analyzer": "^4.6.0",
     "@typescript-eslint/eslint-plugin": "^6.7.0",
     "@typescript-eslint/parser": "^6.7.0",
@@ -132,6 +129,7 @@
     "eslint-plugin-promise": "^6.1.1",
     "eslint-plugin-react": "^7.33.2",
     "eslint-plugin-react-hooks": "^4.6.0",
+    "fengari": "^0.1.5",
     "file-loader": "^6.2.0",
     "html-webpack-plugin": "^5.5.3",
     "identity-obj-proxy": "^3.0.0",
@@ -223,13 +221,20 @@
     }
   },
   "devEngines": {
-    "node": ">=20.x",
-    "npm": ">=10.x"
+    "runtime": {
+      "name": "node",
+      "version": ">=20"
+    },
+    "packageManager": {
+      "name": "npm",
+      "version": ">=10"
+    }
   },
   "electronmon": {
     "patterns": [
       "!**/**",
-      "src/main/**"
+      "src/main/**",
+      "src/shared/**"
     ],
     "logLevel": "quiet"
   }
